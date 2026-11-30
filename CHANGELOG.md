@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.3.0 – „Nigge Knöppe“ – 30. November 2026
+
+- **Kitty-Tastaturprotokoll**: Programme, die es anfordern (Claude Code, Codex, Neovim, fish …), bekommen Tasten eindeutig gemeldet. Umschalt+Enter ist nicht mehr dasselbe wie Enter, Esc nicht mehr dasselbe wie Strg+[, Strg- und Alt-Kombinationen kommen vollständig an. Die Anfrage läuft durch ConPTY bis zum Terminal. Abschaltbar unter Einstellungen.
+- **Strg+X, Umschalt+Entf, Umschalt+Einfg**: Die ersten beiden kamen nie im Terminal an (nano ließ sich nicht mit Strg+X beenden), Umschalt+Einfg sendete ^V statt einzufügen.
+- **Absturz durch Steuersequenzen behoben**: Ein Programm konnte das Terminal mit 4096 Kitty-Modusanfragen zum Absturz bringen (Fehler in alacritty_terminal, dort auch in 0.26.0 noch vorhanden).
+- Eingabemethoden und Screenreader von Hand geprüft; Hilfetext zum Einfügen aktualisiert.
+
 ## 1.2.1 – „Toeerst fraogen“ – 30. November 2026
 
 - **Sicheres Einfügen in PowerShell und CMD**: Beide Shells kennen keinen Bracketed-Paste-Modus und führen eingefügte Zeilen sofort aus. Mehrzeiliger Text wird jetzt vorher angezeigt und erst nach Bestätigung gesendet. Ein einzelner Zeilenumbruch am Ende wird abgeschnitten, der Befehl wartet dann auf Enter. Steuerzeichen (Escape-Sequenzen, NUL, …) werden in allen Shells entfernt.
