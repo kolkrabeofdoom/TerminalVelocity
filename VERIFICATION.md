@@ -153,3 +153,16 @@ Neu geprüft:
 - Aufteilung von `update()`: Abgleich aller Codezeilen vor und nach dem Umbau, nur Methodenköpfe, Aufrufe und eine Rückgabestruktur kamen hinzu.
 
 Nicht geprüft: Eingabemethoden (Microsoft-IME für Japanisch, Chinesisch, Koreanisch) und Screenreader (Sprachausgabe, NVDA, JAWS) im sichtbaren Fenster; Darstellung der umgebauten Oberfläche.
+
+## 1.2.1 „Toeerst fraogen“ – 30. November 2026
+
+Geprüft über GitHub Actions mit `scripts/ci.ps1` wie für 1.2.0; 141 Tests, davon 61 im Hauptprogramm.
+
+Neu geprüft:
+
+- Einfügen: Steuerzeichen werden in beiden Modi entfernt, ohne Bracketed Paste werden Zeilenumbrüche als `\r` gesendet; mehrzeiliger Text und Text mit Steuerzeichen verlangen eine Bestätigung, ein einzelner abschließender Zeilenumbruch wird abgeschnitten.
+- KI-Übergabe: zufällige Kennung an Beginn- und Endmarke; eine gefälschte Endzeile in der Auswahl beendet den Block nicht.
+- `cmd.exe` aus `System32`: Der Ordnertest mit echter CMD-Sitzung hat einen Pfad mit `/` (`System32/cmd.exe`) als Fehler erkannt, bevor er ausgeliefert wurde; cmd.exe wertet den Schrägstrich als Schalter.
+- Von Hand in PowerShell (gebauter `main`-Stand): Rückfrage bei zwei Zeilen, keine Rückfrage bei einer Zeile mit abschließendem Zeilenumbruch. Plattdeutsche Texte gegengelesen.
+
+Nicht geprüft: Einfügen in CMD von Hand; Eingabemethoden und Screenreader im sichtbaren Fenster.

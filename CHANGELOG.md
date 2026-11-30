@@ -1,5 +1,12 @@
 # Änderungen
 
+## 1.2.1 – „Toeerst fraogen“ – 30. November 2026
+
+- **Sicheres Einfügen in PowerShell und CMD**: Beide Shells kennen keinen Bracketed-Paste-Modus und führen eingefügte Zeilen sofort aus. Mehrzeiliger Text wird jetzt vorher angezeigt und erst nach Bestätigung gesendet. Ein einzelner Zeilenumbruch am Ende wird abgeschnitten, der Befehl wartet dann auf Enter. Steuerzeichen (Escape-Sequenzen, NUL, …) werden in allen Shells entfernt.
+- **KI-Übergabe**: Beginn- und Endmarke der Terminalauswahl tragen eine zufällige Kennung. Eine präparierte Ausgabe kann das Ende der Auswahl nicht mehr vortäuschen und eigene Anweisungen anhängen.
+- **CMD aus System32**: `cmd.exe` wird zuerst aus `%SystemRoot%\System32` gestartet, nicht aus einem beliebigen Ordner im PATH.
+- **Plattdütsk vollständig**: Bildmeldungen, Dateifilter in Editor und Bildauswahl, die Acryl-Meldung und der WinRM-Anmeldedialog waren noch hochdeutsch.
+
 ## 1.2.0 – „Kieken un Hörn“ – 30. November 2026
 
 - **Eingabemethoden (IME)**: Chinesisch, Japanisch, Koreanisch und andere Sprachen mit Eingabemethode lassen sich direkt ins Terminal tippen. Das Auswahlfenster erscheint am Terminalcursor, der noch nicht bestätigte Text steht unterstrichen an der Cursorposition. Erst der fertige Text geht an die Shell. Bisher ließ Windows im Terminal gar keine Eingabemethode zu.
