@@ -392,6 +392,15 @@ impl Shell {
                 }
             }
         }
+        // The system shell, not a cmd.exe that happens to come first in PATH.
+        if self == Self::Cmd {
+            if let Some(root) = std::env::var_os("SystemRoot") {
+                let path = PathBuf::from(root).join("System32/cmd.exe");
+                if path.is_file() {
+                    return Some(path);
+                }
+            }
+        }
         if let Some(paths) = std::env::var_os("PATH") {
             for directory in std::env::split_paths(&paths) {
                 for name in names {
@@ -1036,6 +1045,37 @@ mod tests {
             b"\x1b[200~echo ok[201~\nrm -rf\x1b[201~"
         );
         assert_eq!(egui_term::encode_paste("plain", false), b"plain");
+
+        // Without bracketed paste (PowerShell, CMD): control characters are removed too,
+        // line breaks become Enter, and anything that would run on its own needs a
+        // confirmation. A single line drops its trailing break and waits for Enter.
+        assert_eq!(
+            egui_term::encode_paste("a\x1b[2J\u{9b}b\x07\r\nc\nd\t", false),
+            b"a[2Jb\rc\rd\t"
+        );
+        assert_eq!(
+            egui_term::prepare_paste("Get-ChildItem\r\n", false),
+            ("Get-ChildItem".to_string(), false)
+        );
+        assert_eq!(
+            egui_term::prepare_paste("\n\n", false),
+            (String::new(), false)
+        );
+        for risky in [
+            "echo eins\necho zwei",
+            "echo eins\necho zwei\n",
+            "echo \x1b[A",
+        ] {
+            let (text, confirm) = egui_term::prepare_paste(risky, false);
+            assert!(confirm, "{risky:?}");
+            assert_eq!(text.trim_end(), risky.trim_end());
+        }
+        assert_eq!(
+            egui_term::prepare_paste("echo eins\necho zwei\n", true),
+            ("echo eins\necho zwei\n".to_string(), false)
+        );
+        assert!(egui_term::paste_strips_controls("a\u{7f}"));
+        assert!(!egui_term::paste_strips_controls("ä\tö\r\nü"));
 
         // TV-08 & TV-11: Reject internal quotes in executable paths and invalid tab names.
         assert_eq!(

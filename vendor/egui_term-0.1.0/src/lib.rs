@@ -7,7 +7,7 @@ mod view;
 
 pub use backend::settings::BackendSettings;
 pub use backend::{
-    encode_paste, is_safe_http_url, BackendCommand, PtyEvent, SelectionType, TerminalBackend,
+    encode_paste, is_safe_http_url, paste_strips_controls, prepare_paste, BackendCommand, PtyEvent, SelectionType, TerminalBackend,
     TerminalMode,
 };
 pub use bindings::{Binding, BindingAction, InputKind, KeyboardBinding};

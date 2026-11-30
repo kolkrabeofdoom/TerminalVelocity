@@ -215,7 +215,7 @@ fn decode_image(bytes: &[u8]) -> Result<egui::ColorImage, String> {
 }
 
 fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
-    let format = image::guess_format(bytes).map_err(|_| "Kein unterstütztes Bild erkannt.")?;
+    let format = image::guess_format(bytes).map_err(|_| tr("Kein unterstütztes Bild erkannt."))?;
     if !matches!(
         format,
         image::ImageFormat::Png
@@ -223,7 +223,7 @@ fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
             | image::ImageFormat::WebP
             | image::ImageFormat::Bmp
     ) {
-        return Err("Bitte PNG, JPEG, WebP oder BMP verwenden.".into());
+        return Err(tr("Bitte PNG, JPEG, WebP oder BMP verwenden.").into());
     }
     let mut reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
     let dimensions = image::ImageReader::with_format(std::io::Cursor::new(bytes), format)
@@ -235,14 +235,16 @@ fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
         || dimensions.1 > 16384
         || dimensions.0 as u64 * dimensions.1 as u64 > 16_000_000
     {
-        return Err("Das Bild darf höchstens 16 Megapixel und 16384 Pixel pro Seite haben.".into());
+        return Err(
+            tr("Das Bild darf höchstens 16 Megapixel und 16384 Pixel pro Seite haben.").into(),
+        );
     }
     let mut limits = image::Limits::default();
     limits.max_alloc = Some(128 * 1024 * 1024);
     reader.limits(limits);
     let mut image = reader
         .decode()
-        .map_err(|e| format!("Bild kann nicht gelesen werden: {e}"))?;
+        .map_err(|e| trf!("Bild kann nicht gelesen werden: {e}", e = e))?;
     if image.width() > 2048 || image.height() > 2048 {
         image = image.resize(2048, 2048, image::imageops::FilterType::Triangle);
     }
@@ -250,7 +252,7 @@ fn decode_rgba(bytes: &[u8]) -> Result<image::RgbaImage, String> {
 }
 
 fn choose_file(owner: *mut std::ffi::c_void) -> Result<Option<PathBuf>, String> {
-    choose_image_file(owner, "Hintergrundbild auswählen")
+    choose_image_file(owner, tr("Hintergrundbild auswählen"))
 }
 
 pub(crate) fn choose_image_file(
@@ -260,9 +262,12 @@ pub(crate) fn choose_image_file(
     use std::os::windows::ffi::OsStringExt;
     use windows_sys::Win32::UI::Controls::Dialogs::*;
     let mut buffer = vec![0u16; 32768];
-    let filter: Vec<u16> = "Bilder (PNG, JPEG, WebP, BMP)\0*.png;*.jpg;*.jpeg;*.webp;*.bmp\0\0"
-        .encode_utf16()
-        .collect();
+    let filter: Vec<u16> = format!(
+        "{}\0*.png;*.jpg;*.jpeg;*.webp;*.bmp\0\0",
+        tr("Bilder (PNG, JPEG, WebP, BMP)")
+    )
+    .encode_utf16()
+    .collect();
     let title: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     // The buffers outlive the modal dialog; no hooks or callbacks are installed.
     unsafe {
@@ -284,7 +289,7 @@ pub(crate) fn choose_image_file(
             if code == 0 {
                 Ok(None)
             } else {
-                Err(format!("Dateiauswahl fehlgeschlagen: {code}"))
+                Err(trf!("Dateiauswahl fehlgeschlagen: {code}", code = code))
             }
         }
     }

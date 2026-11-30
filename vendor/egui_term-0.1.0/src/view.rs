@@ -26,6 +26,8 @@ const EGUI_TERM_WIDGET_ID_PREFIX: &str = "egui_term::instance::";
 enum InputAction {
     BackendCall(BackendCommand),
     WriteToClipboard(String),
+    /// Held back until the application confirms it.
+    ConfirmPaste(String),
     Ignore,
 }
 
@@ -260,6 +262,9 @@ impl<'a> TerminalView<'a> {
                     },
                     InputAction::WriteToClipboard(data) => {
                         layout.ctx.copy_text(data);
+                    },
+                    InputAction::ConfirmPaste(text) => {
+                        self.backend.pending_paste = Some(text);
                     },
                     InputAction::Ignore => {},
                 }
@@ -616,23 +621,23 @@ fn process_keyboard_event(
             process_text_event(&text, modifiers, backend, bindings_layout)
         },
         egui::Event::Paste(text) => {
+            #[cfg(not(any(target_os = "ios", target_os = "macos")))]
+            if !modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
+                // Hotfix - Send ^V when there's not selection on view.
+                return InputAction::BackendCall(BackendCommand::Write([0x16].to_vec()));
+            }
             let bracketed = backend
                 .last_content()
                 .terminal_mode
                 .contains(TermMode::BRACKETED_PASTE);
-            InputAction::BackendCall(
-                #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-                if modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
-                    BackendCommand::Write(crate::backend::encode_paste(&text, bracketed))
-                } else {
-                    // Hotfix - Send ^V when there's not selection on view.
-                    BackendCommand::Write([0x16].to_vec())
-                },
-                #[cfg(any(target_os = "ios", target_os = "macos"))]
-                {
-                    BackendCommand::Write(crate::backend::encode_paste(&text, bracketed))
-                },
-            )
+            let (text, confirm) = crate::backend::prepare_paste(&text, bracketed);
+            if confirm {
+                InputAction::ConfirmPaste(text)
+            } else {
+                InputAction::BackendCall(BackendCommand::Write(
+                    crate::backend::encode_paste(&text, bracketed),
+                ))
+            }
         },
         egui::Event::Copy => {
             #[cfg(not(any(target_os = "ios", target_os = "macos")))]

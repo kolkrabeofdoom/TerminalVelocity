@@ -141,6 +141,8 @@ pub struct TerminalBackend {
     notifier: Notifier,
     last_content: RenderableContent,
     search: Option<HistorySearch>,
+    /// Paste held back by the view until the application confirms it.
+    pub(crate) pending_paste: Option<String>,
 }
 
 struct HistorySearch {
@@ -161,23 +163,49 @@ pub fn is_safe_http_url(url: &str) -> bool {
         .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/') && !rest.starts_with('\\'))
 }
 
-/// Encode clipboard text for the PTY, honoring `TermMode::BRACKETED_PASTE` (`\x1b[?2004h`)
-/// and stripping ESC/CSI/NUL control characters when bracketed so pasted content cannot
-/// prematurely terminate `\x1b[201~` or inject escape sequences.
+/// Characters a paste may carry: printable text, tab and line breaks. Everything else
+/// (C0 controls incl. ESC and NUL, DEL, C1 incl. single-byte CSI) could act as key
+/// presses or escape sequences in the shell.
+fn paste_char_allowed(c: char) -> bool {
+    !c.is_control() || matches!(c, '\t' | '\n' | '\r')
+}
+
+/// Whether encoding this text for the PTY removes control characters.
+pub fn paste_strips_controls(text: &str) -> bool {
+    text.chars().any(|c| !paste_char_allowed(c))
+}
+
+/// Encode clipboard text for the PTY. Control characters are always removed. With
+/// `TermMode::BRACKETED_PASTE` (`\x1b[?2004h`) the text is wrapped in `\x1b[200~` …
+/// `\x1b[201~`; without it, line breaks are sent as Enter (`\r`), like typing.
 pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
+    let sanitized: String = text.chars().filter(|&c| paste_char_allowed(c)).collect();
     if bracketed {
-        let sanitized: String = text
-            .chars()
-            .filter(|&c| c != '\x1b' && c != '\u{009b}' && c != '\0')
-            .collect();
         let mut out = Vec::with_capacity(sanitized.len() + 12);
         out.extend_from_slice(b"\x1b[200~");
         out.extend_from_slice(sanitized.as_bytes());
         out.extend_from_slice(b"\x1b[201~");
         out
     } else {
-        text.as_bytes().to_vec()
+        sanitized.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
     }
+}
+
+/// Prepares clipboard text for a paste. Returns the text to send and whether the user
+/// should confirm it first: without bracketed paste the shell runs every line at once.
+/// A single line loses its trailing line break, so it waits for Enter.
+pub fn prepare_paste(text: &str, bracketed: bool) -> (String, bool) {
+    if bracketed {
+        return (text.to_owned(), false);
+    }
+    let trimmed = text.trim_end_matches(['\r', '\n']);
+    let text = if trimmed.contains(['\r', '\n']) {
+        text
+    } else {
+        trimmed
+    };
+    let confirm = text.contains(['\r', '\n']) || paste_strips_controls(text);
+    (text.to_owned(), confirm)
 }
 
 fn literal_pattern(query: &str) -> String {
@@ -272,6 +300,7 @@ impl TerminalBackend {
             notifier,
             last_content: initial_content,
             search: None,
+            pending_paste: None,
         })
     }
 
@@ -422,6 +451,20 @@ impl TerminalBackend {
 
     pub fn last_content(&self) -> &RenderableContent {
         &self.last_content
+    }
+
+    /// A paste the view held back for confirmation (see [`prepare_paste`]).
+    pub fn take_pending_paste(&mut self) -> Option<String> {
+        self.pending_paste.take()
+    }
+
+    /// Sends confirmed clipboard text, encoded for the current terminal mode.
+    pub fn paste(&mut self, text: &str) {
+        let bracketed = self
+            .last_content
+            .terminal_mode
+            .contains(TermMode::BRACKETED_PASTE);
+        self.process_command(BackendCommand::Write(encode_paste(text, bracketed)));
     }
 
     pub fn set_sixel_enabled(&mut self, enabled: bool) {

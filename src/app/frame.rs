@@ -28,6 +28,9 @@ impl eframe::App for TerminalApp {
         self.handle_image_request(ctx, dialog_owner, requests.image_request);
         self.poll_image_loader(ctx);
         self.queue_ai_selection(requests.ai_selection);
+        if let Some(request) = requests.paste_request {
+            self.paste_confirmation = Some(request);
+        }
         self.editor.confirmation(ctx, dialog_owner, &editor_base);
         self.palette_window(ctx);
         self.profile_window(ctx);
@@ -43,6 +46,7 @@ impl eframe::App for TerminalApp {
         }
         self.restart_dialog(ctx);
         self.close_dialog(ctx);
+        self.paste_dialog(ctx);
     }
 
     fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
@@ -63,12 +67,16 @@ fn dialog_owner(frame: &eframe::Frame) -> *mut std::ffi::c_void {
         .unwrap_or(std::ptr::null_mut())
 }
 
+/// Characters of a held-back paste shown in the confirmation dialog.
+const PASTE_PREVIEW_CHARS: usize = 4000;
+
 /// What the pane tree asked for while drawing one frame.
 struct PaneRequests {
     retry_target: Option<u64>,
     ai_selection: Option<ai::Draft>,
     image_request: Option<inline_image::Request>,
     editor_request: Option<editor::Request>,
+    paste_request: Option<(u64, String)>,
 }
 
 /// The steps of `update`, in the order it calls them.
@@ -352,6 +360,7 @@ impl TerminalApp {
         let mut ai_selection = None;
         let mut image_request = None;
         let mut editor_request = None;
+        let mut paste_request = None;
         let editor_enabled = !self.has_modal_dialog() && self.palette.is_none();
         let terminal_enabled = self.is_terminal_interactive();
         egui::CentralPanel::default()
@@ -377,6 +386,7 @@ impl TerminalApp {
                         ai_selection: &mut ai_selection,
                         image_request: &mut image_request,
                         editor_request: &mut editor_request,
+                        paste_request: &mut paste_request,
                     };
                     draw_node(ui, rect, &mut tab.root, &mut render_ctx);
                 }
@@ -386,6 +396,7 @@ impl TerminalApp {
             ai_selection,
             image_request,
             editor_request,
+            paste_request,
         }
     }
 
@@ -740,6 +751,60 @@ impl TerminalApp {
             if cancel {
                 self.close_target = None;
             }
+        }
+    }
+
+    /// Confirmation before a multi-line paste (or one with control characters) reaches a
+    /// shell without bracketed paste, where every line would run at once.
+    fn paste_dialog(&mut self, ctx: &egui::Context) {
+        let Some((id, text)) = &self.paste_confirmation else {
+            return;
+        };
+        let (id, lines) = (*id, text.lines().count());
+        let mut preview: String = text
+            .chars()
+            .filter(|&c| !c.is_control() || matches!(c, '\t' | '\n'))
+            .take(PASTE_PREVIEW_CHARS)
+            .collect();
+        if text.chars().count() > PASTE_PREVIEW_CHARS {
+            preview.push_str("\n…");
+        }
+        let mut confirm = false;
+        let mut cancel = false;
+        egui::Window::new(tr("Text einfügen?"))
+            .collapsible(false)
+            .resizable(false)
+            .show(ctx, |ui| {
+                if lines > 1 {
+                    ui.label(trf!(
+                        "Der Text hat {lines} Zeilen. Die Shell führt jede Zeile sofort aus.",
+                        lines = lines
+                    ));
+                }
+                if egui_term::paste_strips_controls(text) {
+                    ui.label(tr("Steuerzeichen werden entfernt."));
+                }
+                egui::ScrollArea::vertical()
+                    .max_height(240.0)
+                    .max_width(560.0)
+                    .show(ui, |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(preview).monospace()).wrap());
+                    });
+                ui.horizontal(|ui| {
+                    confirm = ui.button(tr("Einfügen")).clicked();
+                    cancel = ui.button(tr("Abbrechen")).clicked()
+                        || ui.input(|i| i.key_pressed(egui::Key::Escape));
+                });
+            });
+        if confirm {
+            if let Some((_, text)) = self.paste_confirmation.take() {
+                match self.sessions.get_mut(&id).and_then(|s| s.backend.as_mut()) {
+                    Some(backend) => backend.paste(&text),
+                    None => self.status = tr("Der Terminalbereich ist nicht verfügbar.").into(),
+                }
+            }
+        } else if cancel {
+            self.paste_confirmation = None;
         }
     }
 }

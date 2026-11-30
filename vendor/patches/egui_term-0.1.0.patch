@@ -11,14 +11,16 @@ index e0d2c02..17f8bb8 100644
 +# Exposes the terminal to screen readers (role Terminal, visible text as value).
 +accesskit = ["egui/accesskit"]
 diff --git a/orig/src/backend/mod.rs b/vend/src/backend/mod.rs
-index 1899f48..ba7c1b8 100644
+index 1899f48..439a41f 100644
 --- a/orig/src/backend/mod.rs
 +++ b/vend/src/backend/mod.rs
-@@ -140,6 +140,54 @@ pub struct TerminalBackend {
+@@ -140,6 +140,82 @@ pub struct TerminalBackend {
      size: TerminalSize,
      notifier: Notifier,
      last_content: RenderableContent,
 +    search: Option<HistorySearch>,
++    /// Paste held back by the view until the application confirms it.
++    pub(crate) pending_paste: Option<String>,
 +}
 +
 +struct HistorySearch {
@@ -39,23 +41,49 @@ index 1899f48..ba7c1b8 100644
 +        .is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/') && !rest.starts_with('\\'))
 +}
 +
-+/// Encode clipboard text for the PTY, honoring `TermMode::BRACKETED_PASTE` (`\x1b[?2004h`)
-+/// and stripping ESC/CSI/NUL control characters when bracketed so pasted content cannot
-+/// prematurely terminate `\x1b[201~` or inject escape sequences.
++/// Characters a paste may carry: printable text, tab and line breaks. Everything else
++/// (C0 controls incl. ESC and NUL, DEL, C1 incl. single-byte CSI) could act as key
++/// presses or escape sequences in the shell.
++fn paste_char_allowed(c: char) -> bool {
++    !c.is_control() || matches!(c, '\t' | '\n' | '\r')
++}
++
++/// Whether encoding this text for the PTY removes control characters.
++pub fn paste_strips_controls(text: &str) -> bool {
++    text.chars().any(|c| !paste_char_allowed(c))
++}
++
++/// Encode clipboard text for the PTY. Control characters are always removed. With
++/// `TermMode::BRACKETED_PASTE` (`\x1b[?2004h`) the text is wrapped in `\x1b[200~` …
++/// `\x1b[201~`; without it, line breaks are sent as Enter (`\r`), like typing.
 +pub fn encode_paste(text: &str, bracketed: bool) -> Vec<u8> {
++    let sanitized: String = text.chars().filter(|&c| paste_char_allowed(c)).collect();
 +    if bracketed {
-+        let sanitized: String = text
-+            .chars()
-+            .filter(|&c| c != '\x1b' && c != '\u{009b}' && c != '\0')
-+            .collect();
 +        let mut out = Vec::with_capacity(sanitized.len() + 12);
 +        out.extend_from_slice(b"\x1b[200~");
 +        out.extend_from_slice(sanitized.as_bytes());
 +        out.extend_from_slice(b"\x1b[201~");
 +        out
 +    } else {
-+        text.as_bytes().to_vec()
++        sanitized.replace("\r\n", "\r").replace('\n', "\r").into_bytes()
 +    }
++}
++
++/// Prepares clipboard text for a paste. Returns the text to send and whether the user
++/// should confirm it first: without bracketed paste the shell runs every line at once.
++/// A single line loses its trailing line break, so it waits for Enter.
++pub fn prepare_paste(text: &str, bracketed: bool) -> (String, bool) {
++    if bracketed {
++        return (text.to_owned(), false);
++    }
++    let trimmed = text.trim_end_matches(['\r', '\n']);
++    let text = if trimmed.contains(['\r', '\n']) {
++        text
++    } else {
++        trimmed
++    };
++    let confirm = text.contains(['\r', '\n']) || paste_strips_controls(text);
++    (text.to_owned(), confirm)
 +}
 +
 +fn literal_pattern(query: &str) -> String {
@@ -69,7 +97,7 @@ index 1899f48..ba7c1b8 100644
  }
  
  impl TerminalBackend {
-@@ -149,9 +197,21 @@ impl TerminalBackend {
+@@ -149,9 +225,21 @@ impl TerminalBackend {
          pty_event_proxy_sender: Sender<(u64, PtyEvent)>,
          settings: BackendSettings,
      ) -> Result<Self> {
@@ -92,7 +120,7 @@ index 1899f48..ba7c1b8 100644
              ..tty::Options::default()
          };
          let config = term::Config::default();
-@@ -160,7 +220,9 @@ impl TerminalBackend {
+@@ -160,7 +248,9 @@ impl TerminalBackend {
          let (event_sender, event_receiver) = mpsc::channel();
          let event_proxy = EventProxy(event_sender);
          let mut term = Term::new(config, &terminal_size, event_proxy.clone());
@@ -102,7 +130,7 @@ index 1899f48..ba7c1b8 100644
              grid: term.grid().clone(),
              selectable_range: None,
              terminal_mode: *term.mode(),
-@@ -172,21 +234,33 @@ impl TerminalBackend {
+@@ -172,21 +262,33 @@ impl TerminalBackend {
          let pty_event_loop =
              EventLoop::new(term.clone(), event_proxy, pty, false, false)?;
          let notifier = Notifier(pty_event_loop.channel());
@@ -146,15 +174,16 @@ index 1899f48..ba7c1b8 100644
                  }
              })?;
  
-@@ -197,6 +271,7 @@ impl TerminalBackend {
+@@ -197,6 +299,8 @@ impl TerminalBackend {
              size: terminal_size,
              notifier,
              last_content: initial_content,
 +            search: None,
++            pending_paste: None,
          })
      }
  
-@@ -245,21 +320,92 @@ impl TerminalBackend {
+@@ -245,21 +349,92 @@ impl TerminalBackend {
      }
  
      pub fn selectable_content(&self) -> String {
@@ -255,10 +284,24 @@ index 1899f48..ba7c1b8 100644
          let selectable_range = match &terminal.selection {
              Some(s) => s.to_range(&terminal),
              None => None,
-@@ -278,6 +424,26 @@ impl TerminalBackend {
+@@ -278,6 +453,40 @@ impl TerminalBackend {
          &self.last_content
      }
  
++    /// A paste the view held back for confirmation (see [`prepare_paste`]).
++    pub fn take_pending_paste(&mut self) -> Option<String> {
++        self.pending_paste.take()
++    }
++
++    /// Sends confirmed clipboard text, encoded for the current terminal mode.
++    pub fn paste(&mut self, text: &str) {
++        let bracketed = self
++            .last_content
++            .terminal_mode
++            .contains(TermMode::BRACKETED_PASTE);
++        self.process_command(BackendCommand::Write(encode_paste(text, bracketed)));
++    }
++
 +    pub fn set_sixel_enabled(&mut self, enabled: bool) {
 +        self.term.lock().set_sixel_enabled(enabled);
 +    }
@@ -282,7 +325,7 @@ index 1899f48..ba7c1b8 100644
      fn process_link_action(
          &mut self,
          terminal: &Term<EventProxy>,
-@@ -314,9 +480,9 @@ impl TerminalBackend {
+@@ -314,9 +523,9 @@ impl TerminalBackend {
                  }
              }
  
@@ -295,7 +338,7 @@ index 1899f48..ba7c1b8 100644
          }
      }
  
-@@ -472,6 +638,7 @@ impl TerminalBackend {
+@@ -472,6 +681,7 @@ impl TerminalBackend {
              };
  
              self.notifier.on_resize(self.size.into());
@@ -303,7 +346,7 @@ index 1899f48..ba7c1b8 100644
              terminal.resize(TermSize::new(
                  self.size.num_cols as usize,
                  self.size.num_lines as usize,
-@@ -540,6 +707,7 @@ fn visible_regex_match_iter<'a>(
+@@ -540,6 +750,7 @@ fn visible_regex_match_iter<'a>(
  }
  
  pub struct RenderableContent {
@@ -311,7 +354,7 @@ index 1899f48..ba7c1b8 100644
      pub grid: Grid<Cell>,
      pub hovered_hyperlink: Option<RangeInclusive<Point>>,
      pub selectable_range: Option<SelectionRange>,
-@@ -551,6 +719,7 @@ pub struct RenderableContent {
+@@ -551,6 +762,7 @@ pub struct RenderableContent {
  impl Default for RenderableContent {
      fn default() -> Self {
          Self {
@@ -931,7 +974,7 @@ index 0000000..2085779
 +    }
 +}
 diff --git a/orig/src/lib.rs b/vend/src/lib.rs
-index 20cbcd3..8aa9b5b 100644
+index 20cbcd3..e89cc74 100644
 --- a/orig/src/lib.rs
 +++ b/vend/src/lib.rs
 @@ -6,8 +6,14 @@ mod types;
@@ -940,7 +983,7 @@ index 20cbcd3..8aa9b5b 100644
  pub use backend::settings::BackendSettings;
 -pub use backend::{BackendCommand, PtyEvent, TerminalBackend, TerminalMode};
 +pub use backend::{
-+    encode_paste, is_safe_http_url, BackendCommand, PtyEvent, SelectionType, TerminalBackend,
++    encode_paste, is_safe_http_url, paste_strips_controls, prepare_paste, BackendCommand, PtyEvent, SelectionType, TerminalBackend,
 +    TerminalMode,
 +};
  pub use bindings::{Binding, BindingAction, InputKind, KeyboardBinding};
@@ -951,7 +994,7 @@ index 20cbcd3..8aa9b5b 100644
 +mod effects;
 +pub use effects::{VisualEffects, BackgroundImage};
 diff --git a/orig/src/view.rs b/vend/src/view.rs
-index 903149a..348e51f 100644
+index 903149a..a179a77 100644
 --- a/orig/src/view.rs
 +++ b/vend/src/view.rs
 @@ -3,12 +3,12 @@ use alacritty_terminal::term::cell;
@@ -969,7 +1012,14 @@ index 903149a..348e51f 100644
  use egui::{Id, PointerButton};
  
  use crate::backend::BackendCommand;
-@@ -31,12 +31,19 @@ enum InputAction {
+@@ -26,17 +26,26 @@ const EGUI_TERM_WIDGET_ID_PREFIX: &str = "egui_term::instance::";
+ enum InputAction {
+     BackendCall(BackendCommand),
+     WriteToClipboard(String),
++    /// Held back until the application confirms it.
++    ConfirmPaste(String),
+     Ignore,
+ }
  
  #[derive(Clone, Default)]
  pub struct TerminalViewState {
@@ -989,7 +1039,7 @@ index 903149a..348e51f 100644
      widget_id: Id,
      has_focus: bool,
      size: Vec2,
-@@ -76,6 +83,8 @@ impl<'a> TerminalView<'a> {
+@@ -76,6 +85,8 @@ impl<'a> TerminalView<'a> {
          ));
  
          Self {
@@ -998,7 +1048,7 @@ index 903149a..348e51f 100644
              widget_id,
              has_focus: false,
              size: ui.available_size(),
-@@ -87,6 +96,22 @@ impl<'a> TerminalView<'a> {
+@@ -87,6 +98,22 @@ impl<'a> TerminalView<'a> {
      }
  
      #[inline]
@@ -1021,7 +1071,7 @@ index 903149a..348e51f 100644
      pub fn set_theme(mut self, theme: TerminalTheme) -> Self {
          self.theme = theme;
          self
-@@ -143,16 +168,45 @@ impl<'a> TerminalView<'a> {
+@@ -143,16 +170,45 @@ impl<'a> TerminalView<'a> {
          layout: &Response,
          state: &mut TerminalViewState,
      ) -> Self {
@@ -1068,7 +1118,17 @@ index 903149a..348e51f 100644
                  egui::Event::Text(_)
                  | egui::Event::Key { .. }
                  | egui::Event::Copy
-@@ -221,7 +275,8 @@ impl<'a> TerminalView<'a> {
+@@ -207,6 +263,9 @@ impl<'a> TerminalView<'a> {
+                     InputAction::WriteToClipboard(data) => {
+                         layout.ctx.copy_text(data);
+                     },
++                    InputAction::ConfirmPaste(text) => {
++                        self.backend.pending_paste = Some(text);
++                    },
+                     InputAction::Ignore => {},
+                 }
+             }
+@@ -221,7 +280,8 @@ impl<'a> TerminalView<'a> {
          layout: &Response,
          painter: &Painter,
      ) {
@@ -1078,7 +1138,7 @@ index 903149a..348e51f 100644
          let layout_min = layout.rect.min;
          let layout_max = layout.rect.max;
          let cell_height = content.terminal_size.cell_height as f32;
-@@ -229,10 +284,95 @@ impl<'a> TerminalView<'a> {
+@@ -229,10 +289,95 @@ impl<'a> TerminalView<'a> {
          let global_bg =
              self.theme.get_color(Color::Named(NamedColor::Background));
  
@@ -1175,7 +1235,7 @@ index 903149a..348e51f 100644
          ))];
  
          for indexed in content.grid.display_iter() {
-@@ -279,6 +419,19 @@ impl<'a> TerminalView<'a> {
+@@ -279,6 +424,19 @@ impl<'a> TerminalView<'a> {
                  std::mem::swap(&mut fg, &mut bg);
              }
  
@@ -1195,7 +1255,7 @@ index 903149a..348e51f 100644
              if global_bg != bg {
                  shapes.push(Shape::Rect(RectShape::filled(
                      Rect::from_min_size(
-@@ -304,8 +457,12 @@ impl<'a> TerminalView<'a> {
+@@ -304,8 +462,12 @@ impl<'a> TerminalView<'a> {
              }
  
              // Handle cursor rendering
@@ -1210,7 +1270,7 @@ index 903149a..348e51f 100644
                  shapes.push(Shape::Rect(RectShape::filled(
                      Rect::from_min_size(
                          Pos2::new(x, y),
-@@ -318,8 +475,21 @@ impl<'a> TerminalView<'a> {
+@@ -318,8 +480,21 @@ impl<'a> TerminalView<'a> {
  
              // Draw text content
              if indexed.c != ' ' && indexed.c != '\t' {
@@ -1234,7 +1294,7 @@ index 903149a..348e51f 100644
                  {
                      std::mem::swap(&mut fg, &mut bg);
                  }
-@@ -338,10 +508,103 @@ impl<'a> TerminalView<'a> {
+@@ -338,10 +513,103 @@ impl<'a> TerminalView<'a> {
              }
          }
  
@@ -1338,16 +1398,18 @@ index 903149a..348e51f 100644
  fn process_keyboard_event(
      event: egui::Event,
      backend: &TerminalBackend,
-@@ -352,19 +615,25 @@ fn process_keyboard_event(
+@@ -352,19 +620,25 @@ fn process_keyboard_event(
          egui::Event::Text(text) => {
              process_text_event(&text, modifiers, backend, bindings_layout)
          },
 -        egui::Event::Paste(text) => InputAction::BackendCall(
--            #[cfg(not(any(target_os = "ios", target_os = "macos")))]
++        egui::Event::Paste(text) => {
+             #[cfg(not(any(target_os = "ios", target_os = "macos")))]
 -            if modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
 -                BackendCommand::Write(text.as_bytes().to_vec())
 -            } else {
--                // Hotfix - Send ^V when there's not selection on view.
++            if !modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
+                 // Hotfix - Send ^V when there's not selection on view.
 -                BackendCommand::Write([0x16].to_vec())
 -            },
 -            #[cfg(any(target_os = "ios", target_os = "macos"))]
@@ -1355,29 +1417,25 @@ index 903149a..348e51f 100644
 -                BackendCommand::Write(text.as_bytes().to_vec())
 -            },
 -        ),
-+        egui::Event::Paste(text) => {
++                return InputAction::BackendCall(BackendCommand::Write([0x16].to_vec()));
++            }
 +            let bracketed = backend
 +                .last_content()
 +                .terminal_mode
 +                .contains(TermMode::BRACKETED_PASTE);
-+            InputAction::BackendCall(
-+                #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-+                if modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
-+                    BackendCommand::Write(crate::backend::encode_paste(&text, bracketed))
-+                } else {
-+                    // Hotfix - Send ^V when there's not selection on view.
-+                    BackendCommand::Write([0x16].to_vec())
-+                },
-+                #[cfg(any(target_os = "ios", target_os = "macos"))]
-+                {
-+                    BackendCommand::Write(crate::backend::encode_paste(&text, bracketed))
-+                },
-+            )
++            let (text, confirm) = crate::backend::prepare_paste(&text, bracketed);
++            if confirm {
++                InputAction::ConfirmPaste(text)
++            } else {
++                InputAction::BackendCall(BackendCommand::Write(
++                    crate::backend::encode_paste(&text, bracketed),
++                ))
++            }
 +        },
          egui::Event::Copy => {
              #[cfg(not(any(target_os = "ios", target_os = "macos")))]
              if modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
-@@ -514,7 +783,7 @@ fn process_left_button(
+@@ -514,7 +788,7 @@ fn process_left_button(
      pressed: bool,
  ) -> InputAction {
      let terminal_mode = backend.last_content().terminal_mode;
