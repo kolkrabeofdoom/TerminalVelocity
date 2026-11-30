@@ -113,7 +113,12 @@ impl Connection {
             String::new()
         } else {
             command.push_str(" -Credential $credential");
-            format!("$credential = Get-Credential -UserName {} -Message 'Remote-Anmeldung'; if ($null -eq $credential) {{ throw 'Anmeldung abgebrochen' }}; ", literal(&self.user))
+            format!(
+                "$credential = Get-Credential -UserName {} -Message {}; if ($null -eq $credential) {{ throw {} }}; ",
+                literal(&self.user),
+                literal(tr("Remote-Anmeldung")),
+                literal(tr("Anmeldung abgebrochen"))
+            )
         };
         // After Exit-PSSession the process exits: never leave a local prompt under a remote label.
         Ok(format!("function global:prompt {{ [Environment]::Exit(0) }}; try {{ {credential}{command} }} catch {{ Write-Error $_; exit 1 }}"))

@@ -76,6 +76,7 @@ Das Terminal verarbeitet Text, ANSI-Farben und Steuersequenzen. Konsolenprogramm
 - Mit der Maus ziehen, um Text zu markieren; Doppelklick wählt ein Wort beziehungsweise einen zusammengehörigen Textabschnitt, Dreifachklick eine Zeile.
 - In Programmen mit eigener Maussteuerung beim Markieren **Umschalt** gedrückt halten.
 - **Strg+Umschalt+C** kopiert die Auswahl, **Strg+Umschalt+V** fügt Text ein. Kopieren ist auch im Kontextmenü verfügbar.
+- Beim Einfügen werden Steuerzeichen entfernt. PowerShell und CMD führen eingefügte Zeilen sofort aus. Deshalb fragt TerminalVelocity dort bei mehrzeiligem Text vorher nach und zeigt ihn an. Ein einzelner Zeilenumbruch am Ende wird abgeschnitten, der Befehl wartet dann auf Enter. Git Bash bekommt eingefügten Text eingeklammert (Bracketed Paste) und führt ihn nicht von selbst aus.
 - Das Mausrad scrollt im Verlauf. Erkannte Textlinks können mit **Strg+Klick** geöffnet werden.
 - **Eingabemethoden (IME)** für Chinesisch, Japanisch, Koreanisch und andere Sprachen: Das Auswahlfenster erscheint am Terminalcursor, der noch nicht bestätigte Text steht unterstrichen an der Cursorposition. Erst der fertige Text geht an die Shell.
 - **Screenreader** (Windows-Sprachausgabe, NVDA, JAWS): Knöpfe, Menüs, Dialoge und Eingabefelder sind über die Windows-Bedienungshilfen ansprechbar. Ein Terminalbereich meldet sich als „Terminal“ und stellt den sichtbaren Bildschirminhalt als Text bereit. Neue Ausgaben werden nicht von selbst vorgelesen.

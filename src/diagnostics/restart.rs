@@ -102,6 +102,7 @@ pub(super) fn restart_test() -> Result<(), Box<dyn std::error::Error>> {
             status: String::new(),
             storage: base.join("unused-restart-test.json"),
             close_target: None,
+            paste_confirmation: None,
             restart_target: None,
             ai_draft: None,
             profiles: profiles::Library::default(),

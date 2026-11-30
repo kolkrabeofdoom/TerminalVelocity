@@ -809,10 +809,13 @@ fn choose_file(
         buffer[..name.len()].copy_from_slice(&name);
     }
     let directory: Vec<_> = folder.as_os_str().encode_wide().chain(Some(0)).collect();
-    let filter: Vec<_> =
-        "Text und Code\0*.txt;*.ps1;*.sh;*.json;*.toml;*.md;*.bash;*.rs;*.py;*.js;*.ts;*.yaml;*.yml;*.cmd;*.bat\0Alle Dateien\0*.*\0\0"
-            .encode_utf16()
-            .collect();
+    let filter: Vec<_> = format!(
+        "{}\0*.txt;*.ps1;*.sh;*.json;*.toml;*.md;*.bash;*.rs;*.py;*.js;*.ts;*.yaml;*.yml;*.cmd;*.bat\0{}\0*.*\0\0",
+        tr("Text und Code"),
+        tr("Alle Dateien")
+    )
+    .encode_utf16()
+    .collect();
     unsafe {
         let mut dialog: OPENFILENAMEW = std::mem::zeroed();
         dialog.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;

@@ -14,6 +14,8 @@ pub(crate) struct PaneRenderContext<'a> {
     pub(crate) ai_selection: &'a mut Option<ai::Draft>,
     pub(crate) image_request: &'a mut Option<inline_image::Request>,
     pub(crate) editor_request: &'a mut Option<editor::Request>,
+    /// Paste a pane held back for confirmation: (pane id, text).
+    pub(crate) paste_request: &'a mut Option<(u64, String)>,
 }
 
 pub(crate) fn draw_node(
@@ -191,6 +193,9 @@ pub(crate) fn draw_node(
                                 font_type: FontId::monospace(ctx.font_size),
                             }));
                         let response = ui.add(view);
+                        if let Some(text) = backend.take_pending_paste() {
+                            *ctx.paste_request = Some((pane.id, text));
+                        }
                         if enabled {
                             let over_image_target = ui.input(|i| {
                                 i.pointer

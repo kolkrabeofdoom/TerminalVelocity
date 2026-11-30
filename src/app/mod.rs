@@ -32,6 +32,7 @@ pub(crate) struct TerminalApp {
     pub(crate) status: String,
     pub(crate) storage: PathBuf,
     pub(crate) close_target: Option<u64>,
+    pub(crate) paste_confirmation: Option<(u64, String)>,
     pub(crate) restart_target: Option<u64>,
     pub(crate) ai_draft: Option<ai::Draft>,
     pub(crate) profiles: profiles::Library,
@@ -88,6 +89,7 @@ impl TerminalApp {
             status: load_status,
             storage,
             close_target: None,
+            paste_confirmation: None,
             restart_target: None,
             ai_draft: None,
             profiles,
@@ -108,7 +110,7 @@ impl TerminalApp {
                 Ok(()) => app.applied_acrylic = true,
                 Err(error) => {
                     app.workspace.acrylic = false;
-                    app.status = format!("Acryl-Effekt nicht verfügbar: {error}");
+                    app.status = trf!("Acryl-Effekt nicht verfügbar: {error}", error = error);
                 }
             }
         }
@@ -136,6 +138,7 @@ impl TerminalApp {
             || self.ai_draft.is_some()
             || self.close_target.is_some()
             || self.restart_target.is_some()
+            || self.paste_confirmation.is_some()
     }
 
     pub(crate) fn is_terminal_interactive(&self) -> bool {
