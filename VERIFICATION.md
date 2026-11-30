@@ -142,3 +142,14 @@ Neu geprüft:
 - Mit den echten Schriften des Windows-Servers: Die eingebauten Schriften haben keine Glyphe für ✓, ✗, ⎿, ✻, 中, あ und 한; mit den Ersatzschriften ist sie vorhanden.
 
 Nicht geprüft: Darstellung im sichtbaren Fenster, Speicherverbrauch auf Endgeräten.
+
+## 1.2.0 „Kieken un Hörn“ – 30. November 2026
+
+Geprüft über GitHub Actions mit `scripts/ci.ps1` wie für 1.1.1; 130 Tests, davon 60 im Hauptprogramm. Zusätzlich `cargo deny` für die neuen Abhängigkeiten (Lizenzen, Sicherheitsmeldungen).
+
+Neu geprüft:
+
+- `egui_term` baut mit und ohne Feature `accesskit` ohne `clippy`-Warnungen; der neu erzeugte Patch ergibt angewendet auf das crates.io-Original genau den Vendor-Stand.
+- Aufteilung von `update()`: Abgleich aller Codezeilen vor und nach dem Umbau, nur Methodenköpfe, Aufrufe und eine Rückgabestruktur kamen hinzu.
+
+Nicht geprüft: Eingabemethoden (Microsoft-IME für Japanisch, Chinesisch, Koreanisch) und Screenreader (Sprachausgabe, NVDA, JAWS) im sichtbaren Fenster; Darstellung der umgebauten Oberfläche.

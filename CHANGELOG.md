@@ -1,5 +1,11 @@
 # Änderungen
 
+## 1.2.0 – „Kieken un Hörn“ – 30. November 2026
+
+- **Eingabemethoden (IME)**: Chinesisch, Japanisch, Koreanisch und andere Sprachen mit Eingabemethode lassen sich direkt ins Terminal tippen. Das Auswahlfenster erscheint am Terminalcursor, der noch nicht bestätigte Text steht unterstrichen an der Cursorposition. Erst der fertige Text geht an die Shell. Bisher ließ Windows im Terminal gar keine Eingabemethode zu.
+- **Screenreader**: Knöpfe, Menüs, Dialoge, Einstellungen und der Editor sind über die Windows-Bedienungshilfen (UI Automation) für Sprachausgabe, NVDA und JAWS erreichbar. Ein Terminalbereich meldet sich als „Terminal“ und stellt den sichtbaren Bildschirmtext bereit. Neue Ausgaben werden nicht von selbst vorgelesen.
+- Intern: `update()` in benannte Schritte zerlegt; neue Abhängigkeit `accesskit_windows` (MIT/Apache-2.0).
+
 ## 1.1.1 – „Kiene Kästkes“ – 27. November 2026
 
 - **Ersatzschriften für fehlende Zeichen**: Symbole, die KI-CLIs ständig ausgeben (✓ ✗ ⎿ ✻ …), sowie chinesische, japanische und koreanische Schrift erschienen bisher als Kästchen. Jetzt springen Segoe UI Symbol, Segoe UI Emoji, Microsoft YaHei und Malgun Gothic aus `%SystemRoot%\Fonts` ein, sofern vorhanden.
