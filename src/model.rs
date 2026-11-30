@@ -392,10 +392,11 @@ impl Shell {
                 }
             }
         }
-        // The system shell, not a cmd.exe that happens to come first in PATH.
+        // The system shell, not a cmd.exe that happens to come first in PATH. Backslashes
+        // only: cmd.exe parses switches from its whole command line, including a `/` in argv[0].
         if self == Self::Cmd {
             if let Some(root) = std::env::var_os("SystemRoot") {
-                let path = PathBuf::from(root).join("System32/cmd.exe");
+                let path = PathBuf::from(root).join("System32").join("cmd.exe");
                 if path.is_file() {
                     return Some(path);
                 }
@@ -419,7 +420,9 @@ impl Shell {
             Self::PowerShell => {
                 PathBuf::from(std::env::var_os("ProgramFiles")?).join("PowerShell/7/pwsh.exe")
             }
-            Self::Cmd => PathBuf::from(std::env::var_os("SystemRoot")?).join("System32/cmd.exe"),
+            Self::Cmd => PathBuf::from(std::env::var_os("SystemRoot")?)
+                .join("System32")
+                .join("cmd.exe"),
             _ => return None,
         };
         fallback.is_file().then_some(fallback)
