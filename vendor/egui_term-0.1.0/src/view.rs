@@ -37,6 +37,8 @@ pub struct TerminalViewState {
     afterglow: crate::effects::TextAfterglow,
     scroll_pixels: f32,
     current_mouse_position_on_grid: TerminalGridPoint,
+    /// Text an input method (IME) is composing; shown at the cursor until committed.
+    ime_preedit: String,
 }
 
 pub struct TerminalView<'a> {
@@ -167,6 +169,7 @@ impl<'a> TerminalView<'a> {
         state: &mut TerminalViewState,
     ) -> Self {
         if !layout.has_focus() {
+            state.ime_preedit.clear();
             return self;
         }
 
@@ -183,9 +186,27 @@ impl<'a> TerminalView<'a> {
             {
                 continue;
             }
+            // While an IME composes, these keys belong to the IME (cf. egui's TextEdit).
+            if !state.ime_preedit.is_empty() && is_ime_composition_key(&event) {
+                continue;
+            }
             let mut input_actions = vec![];
 
             match event {
+                egui::Event::Ime(egui::ImeEvent::Preedit(text)) => {
+                    state.ime_preedit = text;
+                },
+                egui::Event::Ime(egui::ImeEvent::Commit(text)) => {
+                    state.ime_preedit.clear();
+                    if !text.is_empty() {
+                        input_actions.push(InputAction::BackendCall(
+                            BackendCommand::Write(text.into_bytes()),
+                        ));
+                    }
+                },
+                egui::Event::Ime(egui::ImeEvent::Disabled) => {
+                    state.ime_preedit.clear();
+                },
                 egui::Event::Text(_)
                 | egui::Event::Key { .. }
                 | egui::Event::Copy
@@ -306,6 +327,27 @@ impl<'a> TerminalView<'a> {
         let cursor_visible =
             content.terminal_mode.contains(TermMode::SHOW_CURSOR)
                 && layout.rect.contains_rect(cursor_rect);
+        if active {
+            // Lets Windows place the IME candidate window at the terminal cursor.
+            let to_global = layout
+                .ctx
+                .layer_transform_to_global(layout.layer_id)
+                .unwrap_or_default();
+            let ime_rect = to_global * cursor_rect.intersect(layout.rect);
+            layout.ctx.output_mut(|o| {
+                o.ime = Some(egui::output::IMEOutput {
+                    rect: ime_rect,
+                    cursor_rect: ime_rect,
+                });
+            });
+        }
+        // Runs only while a screen reader is attached.
+        #[cfg(feature = "accesskit")]
+        layout.ctx.accesskit_node_builder(layout.id, |node| {
+            node.set_role(egui::accesskit::Role::Terminal);
+            node.set_label("Terminal");
+            node.set_value(visible_text(&content.grid));
+        });
         state.trail.paint(
             painter,
             cursor_visible.then_some(cursor_rect),
@@ -483,7 +525,84 @@ impl<'a> TerminalView<'a> {
         );
         state.afterglow.paint(painter, &glow_glyphs, time, effects);
         painter.extend(shapes);
+        if active && !state.ime_preedit.is_empty() {
+            paint_ime_preedit(
+                painter,
+                &state.ime_preedit,
+                cursor_rect.min,
+                self.font.font_type(),
+                global_bg,
+                self.theme.get_color(Color::Named(NamedColor::Foreground)),
+            );
+        }
     }
+}
+
+fn is_ime_composition_key(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { repeat: true, .. }
+            | egui::Event::Key {
+                key: Key::Backspace
+                    | Key::Enter
+                    | Key::Escape
+                    | Key::ArrowUp
+                    | Key::ArrowDown
+                    | Key::ArrowLeft
+                    | Key::ArrowRight,
+                ..
+            }
+    )
+}
+
+/// Draws the text still being composed, underlined on an opaque box at the cursor.
+fn paint_ime_preedit(
+    painter: &Painter,
+    text: &str,
+    at: Pos2,
+    font: egui::FontId,
+    background: Color32,
+    foreground: Color32,
+) {
+    let galley = painter.layout_no_wrap(text.to_owned(), font, foreground);
+    let rect = Rect::from_min_size(at, galley.size());
+    painter.rect_filled(rect.expand(1.0), CornerRadius::ZERO, background.to_opaque());
+    painter.galley(rect.min, galley, foreground);
+    painter.line_segment(
+        [rect.left_bottom(), rect.right_bottom()],
+        Stroke::new(1.0_f32, foreground),
+    );
+}
+
+/// Visible screen lines as plain text, trailing blanks trimmed.
+#[cfg(feature = "accesskit")]
+fn visible_text(
+    grid: &alacritty_terminal::grid::Grid<alacritty_terminal::term::cell::Cell>,
+) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current_line = None;
+    for indexed in grid.display_iter() {
+        if indexed.cell.flags.contains(cell::Flags::WIDE_CHAR_SPACER) {
+            continue;
+        }
+        if current_line != Some(indexed.point.line) {
+            current_line = Some(indexed.point.line);
+            lines.push(String::new());
+        }
+        if let Some(line) = lines.last_mut() {
+            line.push(indexed.c);
+            if let Some(zerowidth) = indexed.cell.zerowidth() {
+                line.extend(zerowidth);
+            }
+        }
+    }
+    let mut text = lines
+        .iter()
+        .map(|line| line.trim_end())
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.truncate(text.trim_end().len());
+    text
 }
 
 fn process_keyboard_event(
