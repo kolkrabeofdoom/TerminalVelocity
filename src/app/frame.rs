@@ -644,9 +644,9 @@ impl TerminalApp {
     fn apply_window_effects(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if self.applied_acrylic != self.workspace.acrylic {
             let result = if self.workspace.acrylic {
-                window_vibrancy::apply_acrylic(&*frame, Some((16, 20, 30, 1)))
+                window_vibrancy::apply_acrylic(frame, Some((16, 20, 30, 1)))
             } else {
-                window_vibrancy::clear_acrylic(&*frame)
+                window_vibrancy::clear_acrylic(frame)
             };
             match result {
                 Ok(()) => self.applied_acrylic = self.workspace.acrylic,
@@ -664,7 +664,7 @@ impl TerminalApp {
             None
         };
         if self.applied_opacity != Some(desired_opacity) {
-            match set_window_opacity(&*frame, desired_opacity) {
+            match set_window_opacity(frame, desired_opacity) {
                 Ok(()) => {
                     self.applied_opacity = Some(desired_opacity);
                 }
