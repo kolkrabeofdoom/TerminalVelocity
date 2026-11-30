@@ -8,18 +8,73 @@ impl eframe::App for TerminalApp {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        // Order matters: egui lays out panels and windows in call order.
         let app_dir = self.app_dir().to_path_buf();
         self.background_cache
             .update(ctx, &self.workspace.background, &app_dir);
-        let dialog_owner = raw_window_handle::HasWindowHandle::window_handle(frame)
-            .ok()
-            .and_then(|h| match h.as_raw() {
-                raw_window_handle::RawWindowHandle::Win32(h) => {
-                    Some(h.hwnd.get() as *mut std::ffi::c_void)
-                }
-                _ => None,
-            })
-            .unwrap_or(std::ptr::null_mut());
+        let dialog_owner = dialog_owner(frame);
+        self.process_session_events();
+        self.editor.guard_exit(ctx);
+        let editor_base = self
+            .workspace
+            .inherited_directory(self.focused, std::path::Path::new(&self.directory));
+        self.handle_shortcuts(ctx);
+        let background = self.panel_background();
+        self.toolbar(ctx, background);
+        self.status_bar(ctx, background);
+        self.search_bar(ctx, background);
+        let requests = self.central_panel(ctx, background, dialog_owner, &editor_base);
+        self.handle_editor_request(ctx, requests.editor_request);
+        self.handle_image_request(ctx, dialog_owner, requests.image_request);
+        self.poll_image_loader(ctx);
+        self.queue_ai_selection(requests.ai_selection);
+        self.editor.confirmation(ctx, dialog_owner, &editor_base);
+        self.palette_window(ctx);
+        self.profile_window(ctx);
+        self.remote_window(ctx);
+        self.help_window(ctx);
+        self.about_window(ctx);
+        self.ai_draft_window(ctx);
+        self.retry_pane(ctx, requests.retry_target);
+        let apply_paths = self.settings_window(ctx, dialog_owner);
+        self.apply_window_effects(ctx, frame);
+        if apply_paths {
+            self.restart_failed_sessions(ctx);
+        }
+        self.restart_dialog(ctx);
+        self.close_dialog(ctx);
+    }
+
+    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
+        self.save_workspace();
+    }
+}
+
+/// Native window handle for file dialogs; null if unavailable.
+fn dialog_owner(frame: &eframe::Frame) -> *mut std::ffi::c_void {
+    raw_window_handle::HasWindowHandle::window_handle(frame)
+        .ok()
+        .and_then(|h| match h.as_raw() {
+            raw_window_handle::RawWindowHandle::Win32(h) => {
+                Some(h.hwnd.get() as *mut std::ffi::c_void)
+            }
+            _ => None,
+        })
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// What the pane tree asked for while drawing one frame.
+struct PaneRequests {
+    retry_target: Option<u64>,
+    ai_selection: Option<ai::Draft>,
+    image_request: Option<inline_image::Request>,
+    editor_request: Option<editor::Request>,
+}
+
+/// The steps of `update`, in the order it calls them.
+impl TerminalApp {
+    /// Deliver PTY events; the visible pane loses its notification marker.
+    fn process_session_events(&mut self) {
         let active_pane = (!self.editor.active).then_some(self.focused);
         while let Ok((id, event)) = self.receiver.try_recv() {
             handle_session_event(
@@ -40,10 +95,10 @@ impl eframe::App for TerminalApp {
                 backend.set_sixel_enabled(self.workspace.sixel_enabled);
             }
         }
-        self.editor.guard_exit(ctx);
-        let editor_base = self
-            .workspace
-            .inherited_directory(self.focused, std::path::Path::new(&self.directory));
+    }
+
+    /// Global keyboard shortcuts (Ctrl+Shift+…, F1, Ctrl+F, Ctrl+Tab).
+    fn handle_shortcuts(&mut self, ctx: &egui::Context) {
         let shortcuts = Modifiers {
             ctrl: true,
             shift: true,
@@ -96,7 +151,11 @@ impl eframe::App for TerminalApp {
                 self.focus_first();
             }
         }
-        let background = Color32::from_rgba_unmultiplied(
+    }
+
+    /// Panel fill; opaque in compatibility mode, otherwise using the opacity setting.
+    fn panel_background(&self) -> Color32 {
+        Color32::from_rgba_unmultiplied(
             13,
             18,
             28,
@@ -105,7 +164,11 @@ impl eframe::App for TerminalApp {
             } else {
                 (self.workspace.opacity * 255.0).round() as u8
             },
-        );
+        )
+    }
+
+    /// Top bar: buttons, default shell, tab row.
+    fn toolbar(&mut self, ctx: &egui::Context, background: Color32) {
         egui::TopBottomPanel::top("toolbar")
             .frame(egui::Frame::NONE.fill(background).inner_margin(6.0))
             .show(ctx, |ui| {
@@ -260,6 +323,10 @@ impl eframe::App for TerminalApp {
                     }
                 });
             });
+    }
+
+    /// Bottom status line.
+    fn status_bar(&self, ctx: &egui::Context, background: Color32) {
         egui::TopBottomPanel::bottom("status")
             .frame(egui::Frame::NONE.fill(background).inner_margin(6.0))
             .show(ctx, |ui| {
@@ -271,8 +338,17 @@ impl eframe::App for TerminalApp {
                     ));
                 });
             });
+    }
+
+    /// Editor or pane tree; returns what the panes asked for during this frame.
+    fn central_panel(
+        &mut self,
+        ctx: &egui::Context,
+        background: Color32,
+        dialog_owner: *mut std::ffi::c_void,
+        editor_base: &std::path::Path,
+    ) -> PaneRequests {
         let mut retry_target = None;
-        self.search_bar(ctx, background);
         let mut ai_selection = None;
         let mut image_request = None;
         let mut editor_request = None;
@@ -283,7 +359,7 @@ impl eframe::App for TerminalApp {
             .show(ctx, |ui| {
                 if self.editor.active {
                     self.editor
-                        .ui(ui, dialog_owner, &editor_base, editor_enabled);
+                        .ui(ui, dialog_owner, editor_base, editor_enabled);
                     return;
                 }
                 let rect = ui.available_rect_before_wrap();
@@ -305,6 +381,20 @@ impl eframe::App for TerminalApp {
                     draw_node(ui, rect, &mut tab.root, &mut render_ctx);
                 }
             });
+        PaneRequests {
+            retry_target,
+            ai_selection,
+            image_request,
+            editor_request,
+        }
+    }
+
+    /// Open a file path or a selection from a pane in the editor.
+    fn handle_editor_request(
+        &mut self,
+        ctx: &egui::Context,
+        editor_request: Option<editor::Request>,
+    ) {
         if let Some(request) = editor_request {
             self.close_search();
             let result = match request {
@@ -327,6 +417,15 @@ impl eframe::App for TerminalApp {
                 Err(error) => error,
             };
         }
+    }
+
+    /// Start loading an image requested from a pane (open, choose, drop).
+    fn handle_image_request(
+        &mut self,
+        ctx: &egui::Context,
+        dialog_owner: *mut std::ffi::c_void,
+        image_request: Option<inline_image::Request>,
+    ) {
         if let Some(request) = image_request {
             let (id, path) = match request {
                 inline_image::Request::Open(id, path) => (id, Ok(Some(path))),
@@ -368,6 +467,10 @@ impl eframe::App for TerminalApp {
                 Err(error) => self.status = error,
             }
         }
+    }
+
+    /// Show a finished background image load in its terminal.
+    fn poll_image_loader(&mut self, ctx: &egui::Context) {
         if let Some((generation, width, result)) = self.image_loader.poll() {
             let result = result.and_then(|image| {
                 if !self.workspace.sixel_enabled {
@@ -398,18 +501,20 @@ impl eframe::App for TerminalApp {
             };
             ctx.request_repaint();
         }
+    }
+
+    /// Selection handed to the AI: open the draft dialog.
+    fn queue_ai_selection(&mut self, ai_selection: Option<ai::Draft>) {
         if let Some(mut draft) = ai_selection {
             if self.workspace.default_shell.is_ai() {
                 draft.provider = self.workspace.default_shell;
             }
             self.ai_draft = Some(draft);
         }
-        self.editor.confirmation(ctx, dialog_owner, &editor_base);
-        self.palette_window(ctx);
-        self.profile_window(ctx);
-        self.remote_window(ctx);
-        self.help_window(ctx);
-        self.about_window(ctx);
+    }
+
+    /// Draft dialog for sending a selection to an AI.
+    fn ai_draft_window(&mut self, ctx: &egui::Context) {
         let mut submit = false;
         let mut cancel = false;
         let mut open = true;
@@ -445,6 +550,10 @@ impl eframe::App for TerminalApp {
                 }
             }
         }
+    }
+
+    /// Restart button of a pane: ask first if the session is still running.
+    fn retry_pane(&mut self, ctx: &egui::Context, retry_target: Option<u64>) {
         if let Some(id) = retry_target {
             if self
                 .sessions
@@ -456,6 +565,15 @@ impl eframe::App for TerminalApp {
                 self.restart_pane(id, ctx);
             }
         }
+    }
+
+    /// Settings window; returns whether "save and restart failed sessions" was clicked.
+    fn settings_window(
+        &mut self,
+        ctx: &egui::Context,
+        dialog_owner: *mut std::ffi::c_void,
+    ) -> bool {
+        let app_dir = self.app_dir().to_path_buf();
         let mut apply_paths = false;
         if self.settings {
             egui::Window::new(tr("Einstellungen")).open(&mut self.settings).resizable(false).vscroll(true).show(ctx, |ui| {
@@ -519,11 +637,16 @@ impl eframe::App for TerminalApp {
                 ui.small(tr("Layouts werden beim Beenden gespeichert. Prozesse und Ausgaben werden nicht wiederhergestellt."));
             });
         }
+        apply_paths
+    }
+
+    /// Apply acrylic and window opacity when the settings changed.
+    fn apply_window_effects(&mut self, ctx: &egui::Context, frame: &eframe::Frame) {
         if self.applied_acrylic != self.workspace.acrylic {
             let result = if self.workspace.acrylic {
-                window_vibrancy::apply_acrylic(&*frame, Some((16, 20, 30, 1)))
+                window_vibrancy::apply_acrylic(frame, Some((16, 20, 30, 1)))
             } else {
-                window_vibrancy::clear_acrylic(&*frame)
+                window_vibrancy::clear_acrylic(frame)
             };
             match result {
                 Ok(()) => self.applied_acrylic = self.workspace.acrylic,
@@ -541,7 +664,7 @@ impl eframe::App for TerminalApp {
             None
         };
         if self.applied_opacity != Some(desired_opacity) {
-            match set_window_opacity(&*frame, desired_opacity) {
+            match set_window_opacity(frame, desired_opacity) {
                 Ok(()) => {
                     self.applied_opacity = Some(desired_opacity);
                 }
@@ -550,18 +673,24 @@ impl eframe::App for TerminalApp {
                 }
             }
         }
-        if apply_paths {
-            self.save_workspace();
-            let failed: Vec<_> = self
-                .workspace
-                .panes()
-                .into_iter()
-                .filter(|p| self.sessions.get(&p.id).is_some_and(|s| s.error.is_some()))
-                .collect();
-            for pane in failed {
-                self.start(ctx, &pane);
-            }
+    }
+
+    /// Save, then restart sessions that failed to start (e.g. after fixing a path).
+    fn restart_failed_sessions(&mut self, ctx: &egui::Context) {
+        self.save_workspace();
+        let failed: Vec<_> = self
+            .workspace
+            .panes()
+            .into_iter()
+            .filter(|p| self.sessions.get(&p.id).is_some_and(|s| s.error.is_some()))
+            .collect();
+        for pane in failed {
+            self.start(ctx, &pane);
         }
+    }
+
+    /// Confirmation before restarting a running session.
+    fn restart_dialog(&mut self, ctx: &egui::Context) {
         if let Some(id) = self.restart_target {
             let mut confirm = false;
             let mut cancel = false;
@@ -584,6 +713,10 @@ impl eframe::App for TerminalApp {
                 self.restart_target = None;
             }
         }
+    }
+
+    /// Confirmation before closing a pane.
+    fn close_dialog(&mut self, ctx: &egui::Context) {
         if let Some(id) = self.close_target {
             let mut confirm = false;
             let mut cancel = false;
@@ -608,9 +741,5 @@ impl eframe::App for TerminalApp {
                 self.close_target = None;
             }
         }
-    }
-
-    fn on_exit(&mut self, _: Option<&eframe::glow::Context>) {
-        self.save_workspace();
     }
 }
