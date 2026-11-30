@@ -648,6 +648,8 @@ pub struct Tab {
 #[serde(default)]
 pub struct Workspace {
     pub sixel_enabled: bool,
+    /// Programs may switch on the kitty keyboard protocol (Shift+Enter etc.).
+    pub kitty_keyboard: bool,
     pub background: crate::background::Settings,
     pub effects: crate::effects::Settings,
     pub connections: Vec<crate::remote::Connection>,
@@ -672,6 +674,7 @@ impl Default for Workspace {
             version: 1,
             background: crate::background::Settings::default(),
             sixel_enabled: true,
+            kitty_keyboard: true,
             effects: crate::effects::Settings::default(),
             connections: vec![],
             ssh_path: String::new(),

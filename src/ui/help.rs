@@ -28,7 +28,7 @@ impl TerminalApp {
                             ("Strg+Tab / Strg+Umschalt+Rechts", tr("Nächster Bereich / nächster Tab")),
                             ("Strg+Umschalt+W", tr("Aktiven Bereich schließen")),
                             ("Strg+Umschalt+S", tr("Workspace speichern (im Editor: Speichern unter)")),
-                            ("Strg+Umschalt+C / V", tr("Auswahl kopieren / sicher einfügen (Bracketed Paste)")),
+                            ("Strg+Umschalt+C / V", tr("Auswahl kopieren / einfügen (mehrzeilig mit Rückfrage)")),
                             ("Strg+F", tr("Terminalverlauf bzw. Dokument durchsuchen")),
                             ("Strg+Klick", tr("Erkannten HTTP(S)-Link im Browser öffnen")),
                         ] {
