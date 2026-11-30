@@ -166,3 +166,16 @@ Neu geprüft:
 - Von Hand in PowerShell (gebauter `main`-Stand): Rückfrage bei zwei Zeilen, keine Rückfrage bei einer Zeile mit abschließendem Zeilenumbruch. Plattdeutsche Texte gegengelesen.
 
 Nicht geprüft: Einfügen in CMD von Hand; Eingabemethoden und Screenreader im sichtbaren Fenster.
+
+## 1.3.0 „Nigge Knöppe“ – 30. November 2026
+
+Geprüft über GitHub Actions mit `scripts/ci.ps1`; 148 Tests, davon 61 im Hauptprogramm, 14 in egui_term und 3 neue für den Kitty-Modusstapel in alacritty_terminal.
+
+Neu geprüft:
+
+- Kitty-Kodierer: Mehrdeutigkeiten auflösen, Ereignisarten, alle Tasten als Escape-Codes mit zugehörigem Text; ungeänderte Enter/Tab/Rücktaste und Cursortasten im Altformat.
+- Modusstapel in alacritty_terminal: Setzen, Abfrage (`CSI ? u`), Zurücksetzen, abgeschaltetes Protokoll ignoriert Anfragen; 5000 Anfragen ohne Absturz (gegen den Originalcode schlägt der Test mit Panic fehl).
+- PTY-Test `--keyboard-test` mit gebündelter ConPTY: Ein PowerShell-Programm mit roher VT-Eingabe fordert das Protokoll an; das Terminal erkennt die Anfrage, Umschalt+Enter kommt als `CSI 13;2u` an, `CSI < u` setzt den Modus zurück.
+- Von Hand (gebauter `main`-Stand): Umschalt+Enter in einer KI-CLI. Eingabemethoden und Screenreader (seit 1.2.0) auf zwei Rechnern geprüft.
+
+Nicht geprüft: Alternative Tastenbelegungen (Flag 4, nicht umgesetzt); Strg+X/Umschalt+Entf in nano über SSH.
