@@ -75,6 +75,7 @@ pub(super) fn profile_test() -> Result<(), Box<dyn std::error::Error>> {
             status: String::new(),
             storage: base.join("unused-profile-test.json"),
             close_target: None,
+            paste_confirmation: None,
             restart_target: None,
             ai_draft: None,
             profiles: profiles::Library {
