@@ -143,6 +143,7 @@ pub struct TerminalBackend {
     search: Option<HistorySearch>,
     /// Paste held back by the view until the application confirms it.
     pub(crate) pending_paste: Option<String>,
+    kitty_keyboard: bool,
 }
 
 struct HistorySearch {
@@ -242,7 +243,8 @@ impl TerminalBackend {
             env: settings.env,
             ..tty::Options::default()
         };
-        let config = term::Config::default();
+        // Programs opt in with `CSI > flags u`; see `crate::kitty`.
+        let config = term::Config { kitty_keyboard: true, ..term::Config::default() };
         let terminal_size = TerminalSize::default();
         let pty = tty::new(&pty_config, terminal_size.into(), id)?;
         let (event_sender, event_receiver) = mpsc::channel();
@@ -301,6 +303,7 @@ impl TerminalBackend {
             last_content: initial_content,
             search: None,
             pending_paste: None,
+            kitty_keyboard: true,
         })
     }
 
@@ -469,6 +472,18 @@ impl TerminalBackend {
 
     pub fn set_sixel_enabled(&mut self, enabled: bool) {
         self.term.lock().set_sixel_enabled(enabled);
+    }
+
+    /// Whether programs may switch on the kitty keyboard protocol. Turning it off also
+    /// drops modes a program has already pushed.
+    pub fn set_kitty_keyboard(&mut self, enabled: bool) {
+        if self.kitty_keyboard != enabled {
+            self.kitty_keyboard = enabled;
+            self.term.lock().set_options(term::Config {
+                kitty_keyboard: enabled,
+                ..term::Config::default()
+            });
+        }
     }
 
     pub fn image_width(&self) -> usize {

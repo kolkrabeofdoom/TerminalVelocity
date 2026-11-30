@@ -6,6 +6,7 @@ mod panes;
 mod profile_dialog;
 mod remote_dialog;
 mod search;
+mod settings;
 
 pub(crate) use palette::*;
 pub(crate) use panes::*;

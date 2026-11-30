@@ -400,7 +400,7 @@ index 0000000..1fcc73b
 +    ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 +}
 diff --git a/orig/src/term/mod.rs b/vend/src/term/mod.rs
-index 8eb6797..b475d58 100644
+index 8eb6797..e3b2041 100644
 --- a/orig/src/term/mod.rs
 +++ b/vend/src/term/mod.rs
 @@ -1,4 +1,5 @@
@@ -530,6 +530,15 @@ index 8eb6797..b475d58 100644
                  self.event_proxy.send_event(Event::PtyWrite(text));
              },
              Some('>') => {
+@@ -1293,7 +1329,7 @@ impl<T: EventListener> Handler for Term<T> {
+         trace!("Pushing `{mode:?}` keyboard mode into the stack");
+ 
+         if self.keyboard_mode_stack.len() >= KEYBOARD_MODE_STACK_MAX_DEPTH {
+-            let removed = self.title_stack.remove(0);
++            let removed = self.keyboard_mode_stack.remove(0);
+             trace!(
+                 "Removing '{removed:?}' from bottom of keyboard mode stack that exceeds its \
+                  maximum depth"
 @@ -1517,6 +1553,8 @@ impl<T: EventListener> Handler for Term<T> {
  
      #[inline]

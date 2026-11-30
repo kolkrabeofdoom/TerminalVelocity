@@ -222,7 +222,7 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("Nächster Bereich / nächster Tab", "Nächstet Feld / nächsten Tab"),
     ("Aktiven Bereich schließen", "Aktivet Feld tomaken"),
     ("Workspace speichern (im Editor: Speichern unter)", "Workspace spiekern (in'n Editor: Spiekern unner)"),
-    ("Auswahl kopieren / sicher einfügen (Bracketed Paste)", "Iutwahl kopeern / seker infögen (Bracketed Paste)"),
+    ("Auswahl kopieren / einfügen (mehrzeilig mit Rückfrage)", "Iutwahl kopeern / infögen (mehr Riegen mit Naofraoge)"),
     ("Terminalverlauf bzw. Dokument durchsuchen", "Terminalverlaup oder Dokument dörsäuken"),
     ("Erkannten HTTP(S)-Link im Browser öffnen", "Funnenen HTTP(S)-Link in'n Browser uopenmaken"),
     ("Bedienung & Funktionen", "Bedeinung & Funktschonen"),
@@ -350,4 +350,7 @@ pub(super) const TABLE: &[(&str, &str)] = &[
     ("Alle Dateien", "Alle Dateien"),
     ("Remote-Anmeldung", "Remote-Anmelden"),
     ("Anmeldung abgebrochen", "Anmelden afbruoken"),
+    // 1.3.0: Kitty-Tastaturprotokoll
+    ("Erweiterte Tastenerkennung für Programme (Kitty-Protokoll)", "Mehr Tastenerkennung för Programme (Kitty-Protokoll)"),
+    ("Programme wie Claude Code, Codex oder Neovim unterscheiden damit Umschalt+Enter von Enter und Esc von Strg+[. Abschalten, falls ein abgestürztes Programm die Eingabe mit Tastencodes durcheinanderbringt.", "Programme as Claude Code, Codex oder Neovim könnt dann Umschalt+Enter van Enter un Esc van Strg+[ unnerscheiden. Iutmaken, wenn 'n afstüörtet Programm de Ingaawe mit Tastencodes dörneinbrengt."),
 ];

@@ -3,6 +3,7 @@
 
 mod directory;
 mod handoff;
+mod keyboard;
 mod profile;
 mod restart;
 mod search;
@@ -11,7 +12,7 @@ mod smoke;
 type TestMode = fn() -> Result<(), Box<dyn std::error::Error>>;
 
 /// Argument, test function and report file name, checked in this order.
-const MODES: [(&str, TestMode, &str); 6] = [
+const MODES: [(&str, TestMode, &str); 7] = [
     ("--search-test", search::search_test, "search-test.txt"),
     ("--profile-test", profile::profile_test, "profile-test.txt"),
     ("--handoff-test", handoff::handoff_test, "handoff-test.txt"),
@@ -22,6 +23,11 @@ const MODES: [(&str, TestMode, &str); 6] = [
         "directory-test.txt",
     ),
     ("--smoke-test", smoke::smoke_test, "shell-test.txt"),
+    (
+        "--keyboard-test",
+        keyboard::keyboard_test,
+        "keyboard-test.txt",
+    ),
 ];
 
 /// Run the first requested test mode. On failure the error is written to the mode's

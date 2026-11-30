@@ -79,6 +79,8 @@ Das Terminal verarbeitet Text, ANSI-Farben und Steuersequenzen. Konsolenprogramm
 - Beim Einfügen werden Steuerzeichen entfernt. PowerShell und CMD führen eingefügte Zeilen sofort aus. Deshalb fragt TerminalVelocity dort bei mehrzeiligem Text vorher nach und zeigt ihn an. Ein einzelner Zeilenumbruch am Ende wird abgeschnitten, der Befehl wartet dann auf Enter. Git Bash bekommt eingefügten Text eingeklammert (Bracketed Paste) und führt ihn nicht von selbst aus.
 - Das Mausrad scrollt im Verlauf. Erkannte Textlinks können mit **Strg+Klick** geöffnet werden.
 - **Eingabemethoden (IME)** für Chinesisch, Japanisch, Koreanisch und andere Sprachen: Das Auswahlfenster erscheint am Terminalcursor, der noch nicht bestätigte Text steht unterstrichen an der Cursorposition. Erst der fertige Text geht an die Shell.
+- **Erweiterte Tastenerkennung (Kitty-Tastaturprotokoll)**: Programme, die es anfordern, etwa Claude Code, Codex, Neovim oder fish, bekommen Tasten eindeutig gemeldet. Umschalt+Enter ist dann nicht mehr dasselbe wie Enter, Esc nicht mehr dasselbe wie Strg+[, und Strg/Alt-Kombinationen kommen vollständig an. Die Anfrage läuft durch ConPTY bis zum Terminal; Programme ohne Anfrage merken nichts davon. Abschaltbar unter Einstellungen, falls ein abgestürztes Programm den Modus eingeschaltet zurücklässt.
+- **Strg+X**, **Umschalt+Entf** und **Umschalt+Einfg** (Einfügen) funktionieren im Terminal wie gewohnt.
 - **Screenreader** (Windows-Sprachausgabe, NVDA, JAWS): Knöpfe, Menüs, Dialoge und Eingabefelder sind über die Windows-Bedienungshilfen ansprechbar. Ein Terminalbereich meldet sich als „Terminal“ und stellt den sichtbaren Bildschirminhalt als Text bereit. Neue Ausgaben werden nicht von selbst vorgelesen.
 
 ### Verlauf durchsuchen
@@ -321,7 +323,6 @@ Die Anwendung befindet sich in Entwicklung. Es gibt automatisierte Prüfungen, a
 - Terminalbilder überstehen Größenänderungen nicht. Sixel ist begrenzt implementiert; Kitty-Grafikprotokoll und benutzerdefinierte Shader fehlen.
 - Der Editor bearbeitet ein kleines UTF-8-Dokument zur Zeit und bietet keine Wiederherstellung nach einem erzwungenen Abbruch.
 - Workspace und Projektprofile starten neue Prozesse. Sie speichern keine laufenden Sitzungen oder KI-Chats.
-- Eingabemethoden und Screenreader sind nur mit Windows-Bordmitteln angebunden, aber noch nicht mit Microsoft-IME, NVDA oder JAWS im Alltag erprobt.
 
 Der genaue Prüfstand einschließlich früherer Versionen steht in [VERIFICATION.md](VERIFICATION.md).
 

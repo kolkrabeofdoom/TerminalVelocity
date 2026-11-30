@@ -177,7 +177,9 @@ impl<'a> TerminalView<'a> {
 
         let modifiers = layout.ctx.input(|i| i.modifiers);
         let events = layout.ctx.input(|i| i.events.clone());
-        for event in events {
+        // Set when a kitty-encoded key press already carried the text egui reports next.
+        let mut skip_text = false;
+        for (index, event) in events.iter().cloned().enumerate() {
             if !layout.contains_pointer()
                 && matches!(
                     event,
@@ -191,6 +193,23 @@ impl<'a> TerminalView<'a> {
             // While an IME composes, these keys belong to the IME (cf. egui's TextEdit).
             if !state.ime_preedit.is_empty() && is_ime_composition_key(&event) {
                 continue;
+            }
+            let mode = self.backend.last_content().terminal_mode;
+            if crate::kitty::active(mode) {
+                let next_text = match events.get(index + 1) {
+                    Some(egui::Event::Text(text)) => Some(text.as_str()),
+                    _ => None,
+                };
+                if let Some(bytes) =
+                    kitty_keyboard_event(&event, mode, modifiers, next_text, &mut skip_text)
+                {
+                    if !bytes.is_empty() {
+                        self.backend.process_command(BackendCommand::Write(bytes));
+                    }
+                    continue;
+                }
+            } else {
+                skip_text = false;
             }
             let mut input_actions = vec![];
 
@@ -212,6 +231,7 @@ impl<'a> TerminalView<'a> {
                 egui::Event::Text(_)
                 | egui::Event::Key { .. }
                 | egui::Event::Copy
+                | egui::Event::Cut
                 | egui::Event::Paste(_) => {
                     input_actions.push(process_keyboard_event(
                         event,
@@ -543,6 +563,68 @@ impl<'a> TerminalView<'a> {
     }
 }
 
+/// Keyboard input while a program has the kitty keyboard protocol on. `None` hands the
+/// event to the legacy path; `Some(bytes)` (possibly empty) means it is handled.
+fn kitty_keyboard_event(
+    event: &egui::Event,
+    mode: TermMode,
+    modifiers: Modifiers,
+    next_text: Option<&str>,
+    skip_text: &mut bool,
+) -> Option<Vec<u8>> {
+    use crate::kitty::{encode, encode_text, Encoded, KeyEventKind};
+    let skip = std::mem::take(skip_text);
+    let ctrl = Modifiers { ctrl: true, ..Modifiers::NONE };
+    let key_bytes = |key, mods| match encode(mode, key, mods, KeyEventKind::Press, None) {
+        Encoded::Bytes(bytes) => Some(bytes),
+        Encoded::Nothing => Some(Vec::new()),
+        Encoded::Legacy => None,
+    };
+    match event {
+        egui::Event::Key { key, pressed, repeat, modifiers: key_mods, .. } => {
+            let text = next_text.filter(|_| *pressed);
+            // AltGr (reported as Alt) types a different character than the key's own:
+            // that is text, not Alt+key.
+            let altgr = text.is_some_and(|t| {
+                key_mods.alt
+                    && t.chars().next().map(|c| c.to_lowercase().next())
+                        != Some(crate::kitty::text_key(*key))
+            });
+            if altgr {
+                return None;
+            }
+            let kind = match (*pressed, *repeat) {
+                (false, _) => KeyEventKind::Release,
+                (true, true) => KeyEventKind::Repeat,
+                (true, false) => KeyEventKind::Press,
+            };
+            match encode(mode, *key, *key_mods, kind, text) {
+                Encoded::Bytes(bytes) => {
+                    *skip_text = text.is_some();
+                    Some(bytes)
+                },
+                Encoded::Nothing => Some(Vec::new()),
+                Encoded::Legacy => None,
+            }
+        },
+        egui::Event::Text(text) => {
+            if skip {
+                Some(Vec::new())
+            } else {
+                encode_text(mode, text)
+            }
+        },
+        // egui sends no key events for these shortcuts; rebuild the key the user pressed.
+        egui::Event::Copy if !modifiers.shift => key_bytes(Key::C, ctrl),
+        egui::Event::Cut if modifiers.ctrl => key_bytes(Key::X, ctrl),
+        egui::Event::Cut => {
+            key_bytes(Key::Delete, Modifiers { shift: true, ..Modifiers::NONE })
+        },
+        egui::Event::Paste(_) if !modifiers.shift => key_bytes(Key::V, ctrl),
+        _ => None,
+    }
+}
+
 fn is_ime_composition_key(event: &egui::Event) -> bool {
     matches!(
         event,
@@ -621,9 +703,9 @@ fn process_keyboard_event(
             process_text_event(&text, modifiers, backend, bindings_layout)
         },
         egui::Event::Paste(text) => {
+            // Ctrl+V alone is a key for the program (^V); Ctrl+Shift+V and Shift+Insert paste.
             #[cfg(not(any(target_os = "ios", target_os = "macos")))]
-            if !modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
-                // Hotfix - Send ^V when there's not selection on view.
+            if !modifiers.shift {
                 return InputAction::BackendCall(BackendCommand::Write([0x16].to_vec()));
             }
             let bracketed = backend
@@ -639,6 +721,14 @@ fn process_keyboard_event(
                 ))
             }
         },
+        // egui turns Ctrl+X and Shift+Delete into Cut and sends no key event for them.
+        egui::Event::Cut => InputAction::BackendCall(BackendCommand::Write(
+            if modifiers.ctrl {
+                vec![0x18]
+            } else {
+                b"\x1b[3;2~".to_vec()
+            },
+        )),
         egui::Event::Copy => {
             #[cfg(not(any(target_os = "ios", target_os = "macos")))]
             if modifiers.contains(Modifiers::COMMAND | Modifiers::SHIFT) {
