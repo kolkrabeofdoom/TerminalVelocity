@@ -77,6 +77,8 @@ Das Terminal verarbeitet Text, ANSI-Farben und Steuersequenzen. Konsolenprogramm
 - In Programmen mit eigener Maussteuerung beim Markieren **Umschalt** gedrückt halten.
 - **Strg+Umschalt+C** kopiert die Auswahl, **Strg+Umschalt+V** fügt Text ein. Kopieren ist auch im Kontextmenü verfügbar.
 - Das Mausrad scrollt im Verlauf. Erkannte Textlinks können mit **Strg+Klick** geöffnet werden.
+- **Eingabemethoden (IME)** für Chinesisch, Japanisch, Koreanisch und andere Sprachen: Das Auswahlfenster erscheint am Terminalcursor, der noch nicht bestätigte Text steht unterstrichen an der Cursorposition. Erst der fertige Text geht an die Shell.
+- **Screenreader** (Windows-Sprachausgabe, NVDA, JAWS): Knöpfe, Menüs, Dialoge und Eingabefelder sind über die Windows-Bedienungshilfen ansprechbar. Ein Terminalbereich meldet sich als „Terminal“ und stellt den sichtbaren Bildschirminhalt als Text bereit. Neue Ausgaben werden nicht von selbst vorgelesen.
 
 ### Verlauf durchsuchen
 
@@ -318,6 +320,7 @@ Die Anwendung befindet sich in Entwicklung. Es gibt automatisierte Prüfungen, a
 - Terminalbilder überstehen Größenänderungen nicht. Sixel ist begrenzt implementiert; Kitty-Grafikprotokoll und benutzerdefinierte Shader fehlen.
 - Der Editor bearbeitet ein kleines UTF-8-Dokument zur Zeit und bietet keine Wiederherstellung nach einem erzwungenen Abbruch.
 - Workspace und Projektprofile starten neue Prozesse. Sie speichern keine laufenden Sitzungen oder KI-Chats.
+- Eingabemethoden und Screenreader sind nur mit Windows-Bordmitteln angebunden, aber noch nicht mit Microsoft-IME, NVDA oder JAWS im Alltag erprobt.
 
 Der genaue Prüfstand einschließlich früherer Versionen steht in [VERIFICATION.md](VERIFICATION.md).
 
